@@ -5,6 +5,14 @@ import { useSession } from "next-auth/react";
 
 const CartContext = createContext(null);
 
+/**
+ * مفتاح البند في السلة: نفس المنتج بمقاسين مختلفين = بندين منفصلين.
+ * (البنود القديمة اللي ملهاش variant مفتاحها هو productId بس.)
+ */
+export function lineKeyOf(item) {
+  return item.variantId ? `${item.productId}:${item.variantId}` : item.productId;
+}
+
 export function CartProvider({ children }) {
   const { data: session, status } = useSession();
   const [items, setItems] = useState([]);
@@ -34,7 +42,7 @@ export function CartProvider({ children }) {
         setItems((localItems) => {
           const merged = [...dbItems];
           for (const localItem of localItems) {
-            const existing = merged.find((i) => i.productId === localItem.productId);
+            const existing = merged.find((i) => lineKeyOf(i) === lineKeyOf(localItem));
             if (existing) {
               existing.quantity += localItem.quantity;
             } else {
@@ -64,42 +72,40 @@ export function CartProvider({ children }) {
     }).catch((e) => console.error("تعذر حفظ السلة:", e));
   }, [items, status, loaded]);
 
-  function addItem(product, quantity = 1) {
+  // variant: اختياري، لو المنتج ليه مقاسات/ألوان ({ _id, price, stock, label })
+  function addItem(product, quantity = 1, variant = null) {
+    const newItem = {
+      productId: product._id,
+      variantId: variant?._id,
+      variantLabel: variant?.label,
+      name: product.name,
+      price: variant ? variant.price : product.price,
+      image: variant?.image || product.images?.[0] || "",
+      stock: variant ? variant.stock : product.stock,
+      quantity,
+    };
     setItems((prev) => {
-      const existing = prev.find((i) => i.productId === product._id);
+      const key = lineKeyOf(newItem);
+      const existing = prev.find((i) => lineKeyOf(i) === key);
       if (existing) {
         return prev.map((i) =>
-          i.productId === product._id
-            ? { ...i, quantity: i.quantity + quantity }
-            : i
+          lineKeyOf(i) === key ? { ...i, quantity: i.quantity + quantity } : i
         );
       }
-      return [
-        ...prev,
-        {
-          productId: product._id,
-          name: product.name,
-          price: product.price,
-          image: product.images?.[0] || "",
-          stock: product.stock,
-          quantity,
-        },
-      ];
+      return [...prev, newItem];
     });
   }
 
-  function updateQuantity(productId, quantity) {
+  function updateQuantity(key, quantity) {
     setItems((prev) =>
       quantity <= 0
-        ? prev.filter((i) => i.productId !== productId)
-        : prev.map((i) =>
-            i.productId === productId ? { ...i, quantity } : i
-          )
+        ? prev.filter((i) => lineKeyOf(i) !== key)
+        : prev.map((i) => (lineKeyOf(i) === key ? { ...i, quantity } : i))
     );
   }
 
-  function removeItem(productId) {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  function removeItem(key) {
+    setItems((prev) => prev.filter((i) => lineKeyOf(i) !== key));
   }
 
   function clearCart() {

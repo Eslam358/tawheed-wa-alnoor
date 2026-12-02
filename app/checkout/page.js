@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useCart } from "@/components/CartContext";
+import { useCart, lineKeyOf } from "@/components/CartContext";
 import { shippingAddressSchema } from "@/lib/validation";
+import LoadingButton from "@/components/ui/LoadingButton";
 
 export default function CheckoutPage() {
   const { items, subtotal, clearCart } = useCart();
@@ -14,6 +15,8 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [saveAddress, setSaveAddress] = useState(false);
   const [form, setForm] = useState({
     fullName: session?.user?.name || "",
     phone: "",
@@ -25,6 +28,27 @@ export default function CheckoutPage() {
 
   const shipping = subtotal >= 500 ? 0 : 50;
   const total = subtotal + shipping;
+
+  useEffect(() => {
+    fetch("/api/account/addresses")
+      .then((r) => r.json())
+      .then((data) => setSavedAddresses(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
+
+  function applySavedAddress(id) {
+    const address = savedAddresses.find((a) => a._id === id);
+    if (!address) return;
+    setForm({
+      fullName: address.fullName || "",
+      phone: address.phone || "",
+      city: address.city || "",
+      area: address.area || "",
+      street: address.street || "",
+      notes: address.notes || "",
+    });
+    setFieldErrors({});
+  }
 
   function updateField(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -63,12 +87,23 @@ export default function CheckoutPage() {
     setLoading(true);
 
     const payload = {
-      items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      items: items.map((i) => ({
+        productId: i.productId,
+        variantId: i.variantId,
+        quantity: i.quantity,
+      })),
       shippingAddress: form,
       paymentMethod,
     };
 
     try {
+      if (saveAddress) {
+        await fetch("/api/account/addresses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...form, label: form.city || "عنوان جديد" }),
+        }).catch(() => {});
+      }
       if (paymentMethod === "card") {
         const res = await fetch("/api/checkout", {
           method: "POST",
@@ -87,7 +122,7 @@ export default function CheckoutPage() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || "حدث خطأ");
         clearCart();
-        router.push(`/orders/${data._id}`);
+        router.push(`/account/orders/${data._id}`);
       }
     } catch (err) {
       setError(err.message);
@@ -110,6 +145,24 @@ export default function CheckoutPage() {
       <form onSubmit={handleSubmit} noValidate className="grid md:grid-cols-3 gap-8">
         <div className="md:col-span-2 space-y-4">
           <h2 className="font-semibold text-lg">عنوان الشحن</h2>
+          {savedAddresses.length > 0 && (
+            <div>
+              <label htmlFor="saved-address" className="sr-only">اختر عنوان محفوظ</label>
+              <select
+                id="saved-address"
+                defaultValue=""
+                onChange={(e) => applySavedAddress(e.target.value)}
+                className="w-full rounded-lg border border-sand-200 bg-white px-4 py-2.5 text-sm"
+              >
+                <option value="">📍 استخدم عنوان محفوظ...</option>
+                {savedAddresses.map((a) => (
+                  <option key={a._id} value={a._id}>
+                    {a.label} — {a.city}، {a.street}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="fullName" className="sr-only">الاسم بالكامل</label>
@@ -205,6 +258,13 @@ export default function CheckoutPage() {
             />
           </div>
 
+          {savedAddresses.length < 5 && (
+            <label className="flex items-center gap-2 text-sm text-ink/70">
+              <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
+              احفظ العنوان ده في حسابي للمرات الجاية
+            </label>
+          )}
+
           <h2 className="font-semibold text-lg pt-2">طريقة الدفع</h2>
           <div className="space-y-2">
             <label className="flex items-center gap-3 rounded-lg border border-sand-200 p-4 cursor-pointer has-[:checked]:border-brand-700 has-[:checked]:bg-brand-50">
@@ -231,8 +291,8 @@ export default function CheckoutPage() {
         <div className="rounded-xl border border-sand-200 bg-white p-5 h-fit space-y-2">
           <h2 className="font-semibold mb-2">ملخص الطلب</h2>
           {items.map((i) => (
-            <div key={i.productId} className="flex justify-between text-sm text-ink/70">
-              <span>{i.name} × {i.quantity}</span>
+            <div key={lineKeyOf(i)} className="flex justify-between text-sm text-ink/70">
+              <span>{i.name}{i.variantLabel ? ` (${i.variantLabel})` : ""} × {i.quantity}</span>
               <span>{i.price * i.quantity} ج.م</span>
             </div>
           ))}
@@ -247,14 +307,14 @@ export default function CheckoutPage() {
 
           {error && <p className="text-red-600 text-sm" role="alert">{error}</p>}
 
-          <button
-            type="submit"
-            disabled={loading}
-            aria-busy={loading}
-            className="w-full mt-3 rounded-full bg-sale-500 py-3 font-semibold text-brand-950 hover:bg-sale-600 transition disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {loading ? "جارِ التنفيذ..." : "تأكيد الطلب"}
-          </button>
+          <LoadingButton
+          type="submit"
+          loading={loading}
+          loadingText="جارِ التنفيذ..."
+          className="w-full mt-3 rounded-full bg-sale-500 py-3 font-semibold text-brand-950 hover:bg-sale-600 transition"
+        >
+          تأكيد الطلب
+        </LoadingButton>
         </div>
       </form>
     </div>

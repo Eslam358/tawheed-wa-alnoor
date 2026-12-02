@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Swiper, SwiperSlide } from "swiper/react";
+import ProductImage from "@/components/common/ProductImage";
 import { Autoplay, Pagination, Navigation } from "swiper/modules";
 
 import "swiper/css";
@@ -41,10 +42,11 @@ export default function ProductCarousel({ products = [] }) {
             >
               <div className="relative aspect-square bg-sand-100">
                 {product.images?.[0] ? (
-                  <img
+                  <ProductImage
                     src={product.images[0]}
                     alt={product.name}
-                    className="h-full w-full object-cover"
+                    sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+                    className="object-cover"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-4xl">

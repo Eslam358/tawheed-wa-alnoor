@@ -2,11 +2,43 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import LoadingButton from "@/components/ui/LoadingButton";
+
+// المنتج يتربط بقسم "تفصيلي" (آخر مستوى): بنجمّعهم تحت مسارهم (رئيسي › فرعي)
+function getCategoryGroups(tree) {
+  const groups = [];
+  for (const root of tree) {
+    if (root.children.length === 0) {
+      groups.push({ label: root.name, options: [root] });
+      continue;
+    }
+    for (const sub of root.children) {
+      if (sub.children.length > 0) {
+        groups.push({ label: `${root.name} › ${sub.name}`, options: sub.children });
+      } else {
+        groups.push({ label: root.name, options: [sub] });
+      }
+    }
+  }
+  return groups;
+}
 
 export default function ProductForm({ initialProduct = null }) {
   const router = useRouter();
   const isEdit = !!initialProduct;
-  const [categories, setCategories] = useState([]);
+  const [tree, setTree] = useState([]);
+  const [variants, setVariants] = useState(
+    (initialProduct?.variants || []).map((v) => ({
+      _id: v._id,
+      sku: v.sku || "",
+      price: v.price,
+      stock: v.stock ?? 0,
+      image: v.image,
+      options: v.options || {},
+    }))
+  );
+  // لو المنتج ليه أكتر من variant، السعر والمخزون بيتحسبوا منهم تلقائياً
+  const hasVariantChoice = variants.length > 1;
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({
@@ -23,14 +55,20 @@ export default function ProductForm({ initialProduct = null }) {
   });
 
   useEffect(() => {
-    fetch("/api/categories")
+    fetch("/api/categories?tree=1&all=1")
       .then((r) => r.json())
-      .then(setCategories);
+      .then((data) => setTree(Array.isArray(data) ? data : []));
   }, []);
 
   function updateField(e) {
     const { name, value, type, checked } = e.target;
     setForm({ ...form, [name]: type === "checkbox" ? checked : value });
+  }
+
+  function updateVariant(index, field, value) {
+    setVariants((prev) =>
+      prev.map((variant, i) => (i === index ? { ...variant, [field]: value } : variant))
+    );
   }
 
   async function handleSubmit(e) {
@@ -43,6 +81,16 @@ export default function ProductForm({ initialProduct = null }) {
       price: parseFloat(form.price),
       compareAtPrice: form.compareAtPrice ? parseFloat(form.compareAtPrice) : undefined,
       stock: parseInt(form.stock, 10),
+      ...(hasVariantChoice && {
+        variants: variants.map((v) => ({
+          _id: v._id,
+          sku: v.sku,
+          image: v.image,
+          options: v.options,
+          price: Number(v.price) || 0,
+          stock: Math.max(0, parseInt(v.stock, 10) || 0),
+        })),
+      }),
       images: form.images
         .split(",")
         .map((s) => s.trim())
@@ -94,8 +142,10 @@ export default function ProductForm({ initialProduct = null }) {
           type="number"
           step="0.01"
           name="price"
-          value={form.price}
+          value={hasVariantChoice ? Math.min(...variants.map((v) => Number(v.price) || 0)) : form.price}
           onChange={updateField}
+          readOnly={hasVariantChoice}
+          title={hasVariantChoice ? "بيتحسب من أقل سعر بين الخيارات" : undefined}
           placeholder="السعر (ج.م)"
           className="rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sale-600"
         />
@@ -118,10 +168,14 @@ export default function ProductForm({ initialProduct = null }) {
         className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sale-600"
       >
         <option value="">اختر التصنيف</option>
-        {categories.map((c) => (
-          <option key={c._id} value={c._id}>
-            {c.icon} {c.name}
-          </option>
+        {getCategoryGroups(tree).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
 
@@ -129,8 +183,10 @@ export default function ProductForm({ initialProduct = null }) {
         <input
           type="number"
           name="stock"
-          value={form.stock}
+          value={hasVariantChoice ? variants.reduce((sum, v) => sum + (parseInt(v.stock, 10) || 0), 0) : form.stock}
           onChange={updateField}
+          readOnly={hasVariantChoice}
+          title={hasVariantChoice ? "بيتحسب من مجموع مخزون الخيارات" : undefined}
           placeholder="الكمية بالمخزون"
           className="rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sale-600"
         />
@@ -142,6 +198,53 @@ export default function ProductForm({ initialProduct = null }) {
           className="rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sale-600"
         />
       </div>
+
+      {hasVariantChoice && (
+        <div className="rounded-lg border border-sand-200 bg-white p-3">
+          <p className="mb-2 text-sm font-semibold">
+            المقاسات والألوان ({variants.length}) — السعر والمخزون لكل خيار
+          </p>
+          <div className="max-h-72 overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead className="text-ink/50">
+                <tr>
+                  <th className="p-1 text-right font-medium">الخيار</th>
+                  <th className="p-1 text-right font-medium w-28">السعر</th>
+                  <th className="p-1 text-right font-medium w-24">المخزون</th>
+                </tr>
+              </thead>
+              <tbody>
+                {variants.map((variant, index) => (
+                  <tr key={variant._id || index} className="border-t border-sand-100">
+                    <td className="p-1">{Object.values(variant.options).join(" / ") || variant.sku}</td>
+                    <td className="p-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={variant.price}
+                        onChange={(e) => updateVariant(index, "price", e.target.value)}
+                        aria-label="سعر الخيار"
+                        className="w-full rounded border border-sand-200 px-2 py-1"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        type="number"
+                        min="0"
+                        value={variant.stock}
+                        onChange={(e) => updateVariant(index, "stock", e.target.value)}
+                        aria-label="مخزون الخيار"
+                        className="w-full rounded border border-sand-200 px-2 py-1"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <input
         name="images"
@@ -174,13 +277,14 @@ export default function ProductForm({ initialProduct = null }) {
 
       {error && <p className="text-red-600 text-sm">{error}</p>}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="rounded-full bg-brand-900 px-6 py-3 font-semibold text-sand-50 hover:bg-brand-800 transition disabled:opacity-60 disabled:cursor-not-allowed"
-      >
-        {loading ? "جارِ الحفظ..." : isEdit ? "حفظ التعديلات" : "إضافة المنتج"}
-      </button>
+      <LoadingButton
+          type="submit"
+          loading={loading}
+          loadingText="جارِ الحفظ..."
+          className="rounded-full bg-brand-900 px-6 py-3 font-semibold text-sand-50 hover:bg-brand-800 transition"
+        >
+          {isEdit ? "حفظ التعديلات" : "إضافة المنتج"}
+        </LoadingButton>
     </form>
   );
 }

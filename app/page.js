@@ -1,7 +1,8 @@
 import Link from "next/link";
+import Image from "next/image";
 import dbConnect from "@/lib/dbConnect";
 import Product from "@/models/Product";
-import Category from "@/models/Category";
+import { getCategoryTree } from "@/lib/services/categoryService";
 import ProductCard from "@/components/ProductCard";
 import ProductCarousel from "@/components/ProductCarousel";
 import CategoryCard from "@/components/CategoryCard";
@@ -11,9 +12,10 @@ export const dynamic = "force-dynamic";
 
 async function getData() {
   await dbConnect();
+  const cardFields = { images: { $slice: 1 } }; // أول صورة بس، بعض المنتجات عندها عشرات الصور
   const [featured, deals, categories] = await Promise.all([
     Product.find({ isActive: true, isFeatured: true })
-      .populate("category", "name slug")
+      .select(cardFields)
       .sort({ createdAt: -1 })
       .limit(8)
       .lean(),
@@ -21,16 +23,16 @@ async function getData() {
       isActive: true,
       $expr: { $gt: ["$compareAtPrice", "$price"] },
     })
-      .populate("category", "name slug")
+      .select(cardFields)
       .sort({ createdAt: -1 })
       .limit(8)
       .lean(),
-    Category.find().limit(8).lean(),
+    getCategoryTree(),
   ]);
   return {
     featured: JSON.parse(JSON.stringify(featured)),
     deals: JSON.parse(JSON.stringify(deals)),
-    categories: JSON.parse(JSON.stringify(categories)),
+    categories,
   };
 }
 
@@ -41,10 +43,13 @@ export default async function HomePage() {
     <div>
       {/* Hero */}
       <section className="relative bg-brand-900 text-white overflow-hidden">
-        <img
+        <Image
           src="/hero-banner-1.png"
           alt=""
-          className="absolute inset-0 h-full w-full object-cover opacity-60"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover opacity-60"
         />
         <div className="absolute inset-0 bg-gradient-to-l from-brand-950/75 via-brand-900/35 to-brand-900/0" />
         <div className="relative mx-auto max-w-7xl px-4 py-12 md:py-20">
@@ -91,7 +96,7 @@ export default async function HomePage() {
           <h2 className="font-display text-xl font-bold text-ink mb-5">
             تسوّق حسب القسم
           </h2>
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
             {categories.map((cat) => (
               <CategoryCard key={cat._id} category={cat} />
             ))}

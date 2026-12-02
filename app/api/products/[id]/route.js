@@ -3,6 +3,8 @@ import dbConnect from "@/lib/dbConnect";
 import Product from "@/models/Product";
 import { requireAdmin } from "@/lib/authHelpers";
 import { apiError } from "@/lib/apiResponse";
+import { applyVariantTotals } from "@/lib/variants";
+import { invalidateCategoryCache } from "@/lib/services/categoryService";
 
 export async function GET(request, { params }) {
   const { id } = await params;
@@ -20,7 +22,7 @@ export async function PUT(request, { params }) {
   if (errorResponse) return errorResponse;
 
   await dbConnect();
-  const body = await request.json();
+  const body = applyVariantTotals(await request.json());
   const product = await Product.findByIdAndUpdate(id, body, {
     new: true,
     runValidators: true,
@@ -28,6 +30,7 @@ export async function PUT(request, { params }) {
   if (!product) {
     return apiError("المنتج غير موجود", 404);
   }
+  invalidateCategoryCache();
   return NextResponse.json(product);
 }
 
@@ -41,5 +44,6 @@ export async function DELETE(request, { params }) {
   if (!product) {
     return apiError("المنتج غير موجود", 404);
   }
+  invalidateCategoryCache();
   return NextResponse.json({ message: "تم حذف المنتج" });
 }

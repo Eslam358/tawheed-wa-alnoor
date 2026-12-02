@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 const CartItemSchema = new mongoose.Schema(
   {
     productId: { type: String, required: true },
+    variantId: String,
+    variantLabel: String,
     name: String,
     price: Number,
     image: String,

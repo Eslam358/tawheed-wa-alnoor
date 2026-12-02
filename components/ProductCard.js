@@ -1,10 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useCart } from "@/components/CartContext";
+import { hasVariantChoice } from "@/lib/variants";
+import ProductImage from "@/components/common/ProductImage";
 
 export default function ProductCard({ product }) {
   const { addItem } = useCart();
+  const [justAdded, setJustAdded] = useState(false);
+  const needsChoice = hasVariantChoice(product);
+  const isUnavailable = product.stock === 0;
   const hasDiscount =
     product.compareAtPrice && product.compareAtPrice > product.price;
   const discountPercent = hasDiscount
@@ -16,10 +22,11 @@ export default function ProductCard({ product }) {
       <Link href={`/products/${product._id}`} className="block">
         <div className="relative aspect-square bg-sand-100 overflow-hidden">
           {product.images?.[0] ? (
-            <img
+            <ProductImage
               src={product.images[0]}
               alt={product.name}
-              className="h-full w-full object-cover group-hover:scale-105 transition duration-300"
+              sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+              className="object-cover group-hover:scale-105 transition duration-300"
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center text-4xl text-brand-900/15">
@@ -43,6 +50,7 @@ export default function ProductCard({ product }) {
           )}
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-ink font-bold">
+              {needsChoice && <span className="text-xs font-normal text-ink/50">من </span>}
               {product.price} ج.م
             </span>
             {hasDiscount && (
@@ -54,13 +62,26 @@ export default function ProductCard({ product }) {
         </div>
       </Link>
       <div className="px-3 pb-3">
-        <button
-          onClick={() => addItem(product, 1)}
-          disabled={product.stock === 0}
-          className="w-full rounded-md bg-brand-900 py-2 text-sm font-semibold text-white hover:bg-brand-800 transition disabled:bg-gray-300 disabled:cursor-not-allowed"
-        >
-          {product.stock === 0 ? "غير متوفر" : "أضف للسلة"}
-        </button>
+        {needsChoice && !isUnavailable ? (
+          <Link
+            href={`/products/${product._id}`}
+            className="block w-full rounded-md border border-brand-900 py-2 text-center text-sm font-semibold text-brand-900 hover:bg-brand-50 transition"
+          >
+            اختر المقاس / الخيارات
+          </Link>
+        ) : (
+          <button
+            onClick={() => {
+              addItem(product, 1);
+              setJustAdded(true);
+              setTimeout(() => setJustAdded(false), 1200);
+            }}
+            disabled={isUnavailable || justAdded}
+            className="w-full rounded-md bg-brand-900 py-2 text-sm font-semibold text-white hover:bg-brand-800 transition disabled:bg-gray-300 disabled:cursor-not-allowed"
+          >
+            {isUnavailable ? "غير متوفر" : justAdded ? "تمت الإضافة ✓" : "أضف للسلة"}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCart } from "@/components/CartContext";
+import { useCart, lineKeyOf } from "@/components/CartContext";
 import TNLogo from "@/components/common/TNLogo";
+import ProductImage from "@/components/common/ProductImage";
 
 const FREE_SHIPPING_THRESHOLD = 500;
 
@@ -64,15 +65,15 @@ export default function CartPage() {
         <div className="md:col-span-2 space-y-3">
           {items.map((item) => (
             <div
-              key={item.productId}
+              key={lineKeyOf(item)}
               className="flex items-center gap-4 rounded-xl border border-sand-200 bg-white p-3"
             >
               <Link
                 href={`/products/${item.productId}`}
-                className="h-20 w-20 shrink-0 rounded-lg bg-sand-100 overflow-hidden"
+                className="relative h-20 w-20 shrink-0 rounded-lg bg-sand-100 overflow-hidden"
               >
                 {item.image ? (
-                  <img src={item.image} alt="" className="h-full w-full object-cover" />
+                  <ProductImage src={item.image} alt={item.name} sizes="80px" className="object-cover" />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-2xl">🛍️</div>
                 )}
@@ -84,6 +85,9 @@ export default function CartPage() {
                 >
                   {item.name}
                 </Link>
+                {item.variantLabel && (
+                  <p className="text-xs text-ink/60 mt-0.5">{item.variantLabel}</p>
+                )}
                 <p className="text-ink/50 text-xs mt-1">سعر القطعة: {item.price} ج.م</p>
                 <p className="text-brand-900 font-bold mt-1">
                   {item.price * item.quantity} ج.م
@@ -92,7 +96,7 @@ export default function CartPage() {
               <div className="flex flex-col items-end gap-2">
                 <div className="flex items-center border border-sand-200 rounded-full">
                   <button
-                    onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                    onClick={() => updateQuantity(lineKeyOf(item), item.quantity - 1)}
                     className="px-2.5 py-1 text-ink/70 hover:text-ink"
                     aria-label="تقليل الكمية"
                   >
@@ -100,7 +104,8 @@ export default function CartPage() {
                   </button>
                   <span className="px-2 text-sm min-w-[1.5rem] text-center">{item.quantity}</span>
                   <button
-                    onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                    onClick={() => updateQuantity(lineKeyOf(item), item.quantity + 1)}
+                    disabled={item.stock > 0 && item.quantity >= item.stock}
                     className="px-2.5 py-1 text-ink/70 hover:text-ink"
                     aria-label="زيادة الكمية"
                   >
@@ -108,7 +113,7 @@ export default function CartPage() {
                   </button>
                 </div>
                 <button
-                  onClick={() => removeItem(item.productId)}
+                  onClick={() => removeItem(lineKeyOf(item))}
                   className="text-red-500 text-xs hover:underline"
                 >
                   حذف

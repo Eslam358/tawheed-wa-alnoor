@@ -22,5 +22,5 @@ export const proxy = withAuth(
 );
 
 export const config = {
-  matcher: ["/admin/:path*", "/checkout", "/orders/:path*", "/account"],
+  matcher: ["/admin/:path*", "/checkout", "/orders/:path*", "/account/:path*"],
 };

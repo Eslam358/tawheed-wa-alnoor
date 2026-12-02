@@ -3,12 +3,11 @@ import dbConnect from "@/lib/dbConnect";
 import Product from "@/models/Product";
 import { requireAdmin } from "@/lib/authHelpers";
 import { apiError } from "@/lib/apiResponse";
+import { buildProductQuery } from "@/lib/services/productService";
+import { invalidateCategoryCache } from "@/lib/services/categoryService";
+import { applyVariantTotals } from "@/lib/variants";
 
-// بيهرّب الرموز الخاصة بالـ regex عشان البحث يشتغل مظبوط لو المستخدم كتب
-// رمز زي ( أو + من غير ما يبوّظ الاستعلام
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const MAX_PAGE_SIZE = 100;
 
 function slugify(text) {
   return text
@@ -22,32 +21,33 @@ function slugify(text) {
 export async function GET(request) {
   await dbConnect();
   const { searchParams } = new URL(request.url);
-  const search = searchParams.get("search") || "";
-  const category = searchParams.get("category") || "";
-  const featured = searchParams.get("featured");
-  const page = parseInt(searchParams.get("page") || "1", 10);
-  const limit = parseInt(searchParams.get("limit") || "12", 10);
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(1, parseInt(searchParams.get("limit") || "24", 10) || 24)
+  );
 
-  const query = { isActive: true };
-  if (search) {
-    const pattern = new RegExp(escapeRegex(search), "i");
-    query.$or = [{ name: pattern }, { description: pattern }];
-  }
-  if (category) query.category = category;
-  if (featured === "true") query.isFeatured = true;
+  const query = await buildProductQuery({
+    search: searchParams.get("search") || "",
+    category: searchParams.get("category") || "",
+    featured: searchParams.get("featured") === "true",
+  });
 
-  const total = await Product.countDocuments(query);
-  const products = await Product.find(query)
-    .populate("category", "name slug")
-    .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(limit);
+  const [total, products] = await Promise.all([
+    Product.countDocuments(query),
+    Product.find(query)
+      .select({ images: { $slice: 1 } })
+      .populate("category", "name slug")
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+  ]);
 
   return NextResponse.json({
     products,
     total,
     page,
-    pages: Math.ceil(total / limit),
+    pages: Math.max(1, Math.ceil(total / limit)),
   });
 }
 
@@ -57,7 +57,7 @@ export async function POST(request) {
   if (errorResponse) return errorResponse;
 
   await dbConnect();
-  const body = await request.json();
+  const body = applyVariantTotals(await request.json());
 
   if (!body.name || !body.price || !body.category) {
     return apiError("اسم المنتج والسعر والتصنيف مطلوبين", 400);
@@ -66,5 +66,6 @@ export async function POST(request) {
   const slug = slugify(body.name) + "-" + Date.now().toString(36);
 
   const product = await Product.create({ ...body, slug });
+  invalidateCategoryCache();
   return NextResponse.json(product, { status: 201 });
 }

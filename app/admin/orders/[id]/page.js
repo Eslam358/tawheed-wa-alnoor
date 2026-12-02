@@ -29,7 +29,13 @@ export default function AdminOrderDetailPage() {
       body: JSON.stringify({ status, paymentStatus: order.paymentStatus }),
     });
     const data = await res.json();
-    setOrder(data);
+    if (!res.ok) {
+      alert(data.message || "تعذّر تحديث الطلب");
+      setSaving(false);
+      return;
+    }
+    // الرد مفيهوش بيانات العميل، فبنعيد تحميل الطلب كامل
+    setOrder(await (await fetch(`/api/orders/${id}`)).json());
     setSaving(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
@@ -43,7 +49,12 @@ export default function AdminOrderDetailPage() {
       body: JSON.stringify({ status: order.status, paymentStatus: "paid" }),
     });
     const data = await res.json();
-    setOrder(data);
+    if (!res.ok) {
+      alert(data.message || "تعذّر تحديث الطلب");
+      setSaving(false);
+      return;
+    }
+    setOrder(await (await fetch(`/api/orders/${id}`)).json());
     setSaving(false);
   }
 
@@ -67,6 +78,18 @@ export default function AdminOrderDetailPage() {
       <p className="text-sm text-ink/50 mb-6">
         {new Date(order.createdAt).toLocaleString("ar-EG")}
       </p>
+
+      {order.stockNote && (
+        <div className="mb-4 rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm text-yellow-900" role="alert">
+          ⚠ {order.stockNote}
+        </div>
+      )}
+      {order.status === "ملغي" && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          الطلب ملغي{order.cancelledBy === "customer" ? " (بطلب العميل)" : " (من الأدمن)"}
+          {order.cancelReason ? ` — السبب: ${order.cancelReason}` : ""}. المخزون رجع تلقائياً، ومينفعش تعدّل حالته.
+        </div>
+      )}
 
       <div className="rounded-xl border border-sand-200 bg-white p-5 mb-4">
         <h2 className="font-semibold mb-3">حالة الطلب</h2>
@@ -109,7 +132,7 @@ export default function AdminOrderDetailPage() {
         <h2 className="font-semibold mb-2">المنتجات</h2>
         {order.items.map((item, i) => (
           <div key={i} className="flex justify-between text-sm">
-            <span>{item.name} × {item.quantity}</span>
+            <span>{item.name}{item.variantLabel ? ` (${item.variantLabel})` : ""} × {item.quantity}</span>
             <span>{item.price * item.quantity} ج.م</span>
           </div>
         ))}

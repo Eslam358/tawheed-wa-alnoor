@@ -1,78 +1,77 @@
-import dbConnect from "@/lib/dbConnect";
-import Product from "@/models/Product";
-import Category from "@/models/Category";
-import ProductCard from "@/components/ProductCard";
 import Link from "next/link";
+import ProductCard from "@/components/ProductCard";
+import Breadcrumbs from "@/components/Breadcrumbs";
+import Pagination from "@/components/Pagination";
+import { listProducts } from "@/lib/services/productService";
+import { getBreadcrumb, getCategoryTree } from "@/lib/services/categoryService";
+import { findNode } from "@/lib/categoryTree";
 
 export const dynamic = "force-dynamic";
 
-// بيهرّب الرموز الخاصة بالـ regex عشان البحث يشتغل مظبوط لو المستخدم كتب
-// رمز زي ( أو + من غير ما يبوّظ الاستعلام
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-async function getData({ search, category }) {
-  await dbConnect();
-
-  const query = { isActive: true };
-  if (search) {
-    const pattern = new RegExp(escapeRegex(search), "i");
-    query.$or = [{ name: pattern }, { description: pattern }];
-  }
-  if (category) {
-    query.category = category;
-  }
-
-  const [products, categories] = await Promise.all([
-    Product.find(query)
-      .populate("category", "name slug")
-      .sort({ createdAt: -1 })
-      .lean(),
-    Category.find().sort({ name: 1 }).lean(),
-  ]);
-
-  return {
-    products: JSON.parse(JSON.stringify(products)),
-    categories: JSON.parse(JSON.stringify(categories)),
-  };
+// الأقسام اللي نعرضها كفلاتر سريعة: فروع القسم الحالي، أو أخوته لو هو آخر مستوى، أو الأقسام الرئيسية
+function getFilterCategories(tree, selectedId) {
+  const selected = selectedId ? findNode(tree, selectedId) : null;
+  if (!selected) return { items: tree, parent: null };
+  if (selected.children.length > 0) return { items: selected.children, parent: selected };
+  const parent = selected.parent ? findNode(tree, selected.parent) : null;
+  return { items: parent ? parent.children : tree, parent };
 }
 
 export default async function ProductsPage({ searchParams }) {
   // في Next.js 15+ بقى searchParams عبارة عن Promise لازم تستناه
-  const resolvedSearchParams = await searchParams;
-  const { products, categories } = await getData(resolvedSearchParams);
+  const { search, category, page: pageParam } = await searchParams;
+
+  const [{ products, total, page, pages }, tree, trail] = await Promise.all([
+    listProducts({ search, category, page: pageParam }),
+    getCategoryTree(),
+    category ? getBreadcrumb(category) : [],
+  ]);
+
+  const { items: filterCategories, parent: filterParent } = getFilterCategories(tree, category);
+
+  const buildHref = (targetPage) => {
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    if (category) params.set("category", category);
+    if (targetPage > 1) params.set("page", String(targetPage));
+    const queryString = params.toString();
+    return queryString ? `/products?${queryString}` : "/products";
+  };
+
+  const breadcrumbItems = [
+    { label: "الرئيسية", href: "/" },
+    { label: "المنتجات", href: "/products" },
+    ...trail.map((node) => ({ label: node.name, href: `/products?category=${node._id}` })),
+  ];
+
+  const pillClass = (active) =>
+    `shrink-0 rounded-full px-4 py-1.5 text-sm border ${
+      active ? "bg-brand-900 text-sand-50 border-brand-900" : "bg-white border-sand-200 text-ink"
+    }`;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
-      <h1 className="font-display text-2xl text-brand-900 mb-6">
-        {resolvedSearchParams.search
-          ? `نتائج البحث عن "${resolvedSearchParams.search}"`
-          : "كل المنتجات"}
-      </h1>
+      <Breadcrumbs items={breadcrumbItems} />
 
-      <div className="flex gap-2 overflow-x-auto pb-4 mb-6">
+      <h1 className="font-display text-2xl text-brand-900 mt-3 mb-1">
+        {search ? `نتائج البحث عن "${search}"` : trail.at(-1)?.name || "كل المنتجات"}
+      </h1>
+      <p className="text-sm text-ink/50 mb-5">{total} منتج</p>
+
+      <div className="flex gap-2 overflow-x-auto pb-4 mb-4">
         <Link
-          href="/products"
-          className={`shrink-0 rounded-full px-4 py-1.5 text-sm border ${
-            !resolvedSearchParams.category
-              ? "bg-brand-900 text-sand-50 border-brand-900"
-              : "bg-white border-sand-200 text-ink"
-          }`}
+          href={filterParent ? `/products?category=${filterParent._id}` : "/products"}
+          className={pillClass(!category || category === filterParent?._id)}
         >
-          الكل
+          {filterParent ? `كل ${filterParent.name}` : "الكل"}
         </Link>
-        {categories.map((cat) => (
+        {filterCategories.map((cat) => (
           <Link
             key={cat._id}
             href={`/products?category=${cat._id}`}
-            className={`shrink-0 rounded-full px-4 py-1.5 text-sm border ${
-              resolvedSearchParams.category === cat._id
-                ? "bg-brand-900 text-sand-50 border-brand-900"
-                : "bg-white border-sand-200 text-ink"
-            }`}
+            className={pillClass(category === cat._id)}
           >
-            {cat.icon} {cat.name}
+            {cat.name}
           </Link>
         ))}
       </div>
@@ -88,6 +87,8 @@ export default async function ProductsPage({ searchParams }) {
           ))}
         </div>
       )}
+
+      <Pagination page={page} pages={pages} buildHref={buildHref} />
     </div>
   );
 }

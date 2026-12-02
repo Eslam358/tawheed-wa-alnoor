@@ -4,7 +4,11 @@ import Order from "@/models/Order";
 import { requireAuth } from "@/lib/authHelpers";
 import { apiError } from "@/lib/apiResponse";
 import { checkoutSchema, formatZodError } from "@/lib/validation";
-import { createCodOrder, InsufficientStockError } from "@/lib/services/orderService";
+import {
+  createCodOrder,
+  InsufficientStockError,
+  OrderValidationError,
+} from "@/lib/services/orderService";
 
 // GET /api/orders -> طلبات المستخدم الحالي، أو كل الطلبات لو أدمن (?all=true)
 export async function GET(request) {
@@ -48,6 +52,9 @@ export async function POST(request) {
   } catch (err) {
     if (err instanceof InsufficientStockError) {
       return apiError(err.message, 409);
+    }
+    if (err instanceof OrderValidationError) {
+      return apiError(err.message, 400);
     }
     console.error("خطأ في إنشاء الطلب:", err);
     return apiError("تعذّر إتمام الطلب، حاول مرة أخرى", 500);

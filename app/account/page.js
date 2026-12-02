@@ -1,182 +1,100 @@
-"use client";
+import Link from "next/link";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import dbConnect from "@/lib/dbConnect";
+import Order from "@/models/Order";
+import User from "@/models/User";
+import OrderStatusBadge from "@/components/account/OrderStatusBadge";
 
-import { useEffect, useState } from "react";
-import { useSession } from "next-auth/react";
-import Skeleton from "@/components/Skeleton";
+export const dynamic = "force-dynamic";
 
-export default function AccountPage() {
-  const { data: session, update } = useSession();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+const IN_PROGRESS = ["قيد المراجعة", "قيد التجهيز", "تم الشحن"];
 
-  const [profile, setProfile] = useState({ name: "", email: "", phone: "" });
-  const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+export default async function AccountOverviewPage() {
+  const session = await getServerSession(authOptions);
+  await dbConnect();
 
-  useEffect(() => {
-    fetch("/api/account")
-      .then((r) => r.json())
-      .then((data) => {
-        setProfile({ name: data.name || "", email: data.email || "", phone: data.phone || "" });
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const [user, orders] = await Promise.all([
+    User.findById(session.user.id).select("name email phone addresses").lean(),
+    Order.find({ user: session.user.id }).sort({ createdAt: -1 }).limit(100).lean(),
+  ]);
 
-  async function handleProfileSubmit(e) {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-    setSaving(true);
-    try {
-      const res = await fetch("/api/account", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: profile.name, phone: profile.phone }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message);
-      setSuccess("تم تحديث بياناتك بنجاح");
-      update();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handlePasswordSubmit(e) {
-    e.preventDefault();
-    setError("");
-    setSuccess("");
-
-    if (passwords.newPassword !== passwords.confirmPassword) {
-      setError("كلمة المرور الجديدة وتأكيدها غير متطابقين");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await fetch("/api/account", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword: passwords.currentPassword,
-          newPassword: passwords.newPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message);
-      setSuccess("تم تغيير كلمة المرور بنجاح");
-      setPasswords({ currentPassword: "", newPassword: "", confirmPassword: "" });
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-xl px-4 py-8 space-y-4">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    );
-  }
+  const stats = [
+    { label: "كل طلباتي", value: orders.length },
+    { label: "قيد التنفيذ", value: orders.filter((o) => IN_PROGRESS.includes(o.status)).length },
+    { label: "تم التسليم", value: orders.filter((o) => o.status === "تم التسليم").length },
+    { label: "ملغية", value: orders.filter((o) => o.status === "ملغي").length },
+  ];
+  const recent = orders.slice(0, 3);
+  const addressCount = user?.addresses?.length || 0;
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-8">
-      <h1 className="font-display text-2xl text-brand-900 mb-6">إعدادات الحساب</h1>
+    <div className="space-y-6">
+      <h1 className="font-display text-2xl text-brand-900">نظرة عامة</h1>
 
-      {error && (
-        <p className="mb-4 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm p-3">
-          {error}
-        </p>
-      )}
-      {success && (
-        <p className="mb-4 rounded-lg bg-brand-50 border border-brand-200 text-brand-800 text-sm p-3">
-          ✓ {success}
-        </p>
-      )}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {stats.map((stat) => (
+          <div key={stat.label} className="rounded-xl border border-sand-200 bg-white p-4">
+            <p className="text-2xl font-bold text-brand-900">{stat.value}</p>
+            <p className="text-xs text-ink/50">{stat.label}</p>
+          </div>
+        ))}
+      </div>
 
-      {/* البيانات الأساسية */}
-      <form onSubmit={handleProfileSubmit} className="rounded-xl border border-sand-200 bg-white p-5 mb-6 space-y-3">
-        <h2 className="font-semibold">البيانات الشخصية</h2>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">الاسم بالكامل</label>
-          <input
-            value={profile.name}
-            onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-            className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
-          />
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold">آخر طلباتي</h2>
+          {orders.length > 0 && (
+            <Link href="/account/orders" className="text-sm font-medium text-brand-700 hover:underline">
+              عرض الكل
+            </Link>
+          )}
         </div>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">البريد الإلكتروني</label>
-          <input
-            value={profile.email}
-            disabled
-            className="w-full rounded-lg border border-sand-200 bg-sand-50 px-4 py-2.5 text-ink/50"
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">رقم الهاتف</label>
-          <input
-            value={profile.phone}
-            onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-            placeholder="01xxxxxxxxx"
-            className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-md bg-brand-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 transition disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          حفظ البيانات
-        </button>
-      </form>
+        {recent.length === 0 ? (
+          <div className="rounded-xl border border-sand-200 bg-white p-8 text-center">
+            <p className="text-4xl mb-2">📦</p>
+            <p className="text-ink/60 mb-4">لسه ما عملتش أي طلب.</p>
+            <Link
+              href="/products"
+              className="inline-block rounded-md bg-brand-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800"
+            >
+              ابدأ التسوق
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {recent.map((order) => (
+              <Link
+                key={String(order._id)}
+                href={`/account/orders/${order._id}`}
+                className="block rounded-xl border border-sand-200 bg-white p-4 hover:border-brand-700 transition"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-medium">طلب #{String(order._id).slice(-6)}</span>
+                  <OrderStatusBadge status={order.status} />
+                </div>
+                <p className="text-xs text-ink/50">
+                  {new Date(order.createdAt).toLocaleDateString("ar-EG")} — {order.items.length} منتج
+                </p>
+                <p className="mt-2 font-bold text-brand-900">{order.totalPrice} ج.م</p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
-      {/* تغيير كلمة المرور */}
-      <form onSubmit={handlePasswordSubmit} className="rounded-xl border border-sand-200 bg-white p-5 space-y-3">
-        <h2 className="font-semibold">تغيير كلمة المرور</h2>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">كلمة المرور الحالية</label>
-          <input
-            type="password"
-            value={passwords.currentPassword}
-            onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
-            placeholder="اتركها فاضية لو دخلت بحساب جوجل"
-            className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">كلمة المرور الجديدة</label>
-          <input
-            type="password"
-            value={passwords.newPassword}
-            onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
-            className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-ink/50 mb-1">تأكيد كلمة المرور الجديدة</label>
-          <input
-            type="password"
-            value={passwords.confirmPassword}
-            onChange={(e) => setPasswords({ ...passwords, confirmPassword: e.target.value })}
-            className="w-full rounded-lg border border-sand-200 px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-400"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={saving || !passwords.newPassword}
-          className="rounded-md bg-brand-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-800 transition disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          تغيير كلمة المرور
-        </button>
-      </form>
+      <section className="grid gap-3 sm:grid-cols-2">
+        <Link href="/account/addresses" className="rounded-xl border border-sand-200 bg-white p-4 hover:border-brand-700 transition">
+          <p className="font-semibold">📍 عناويني</p>
+          <p className="text-sm text-ink/60">
+            {addressCount > 0 ? `${addressCount} عنوان محفوظ` : "احفظ عنوانك عشان تخلّص الطلب أسرع"}
+          </p>
+        </Link>
+        <Link href="/account/profile" className="rounded-xl border border-sand-200 bg-white p-4 hover:border-brand-700 transition">
+          <p className="font-semibold">👤 بياناتي</p>
+          <p className="text-sm text-ink/60">{user?.email}</p>
+        </Link>
+      </section>
     </div>
   );
 }

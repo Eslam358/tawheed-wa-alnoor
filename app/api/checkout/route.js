@@ -56,6 +56,9 @@ export async function POST(request) {
     if (err instanceof InsufficientStockError) {
       return apiError(err.message, 409);
     }
+    if (err instanceof OrderValidationError) {
+      return apiError(err.message, 400);
+    }
     console.error("خطأ في إنشاء طلب الدفع الإلكتروني:", err);
     return apiError("تعذّر إتمام الطلب، حاول مرة أخرى", 500);
   }
@@ -63,7 +66,9 @@ export async function POST(request) {
   const lineItems = order.items.map((item) => ({
     price_data: {
       currency: "egp",
-      product_data: { name: item.name },
+      product_data: {
+        name: item.variantLabel ? `${item.name} (${item.variantLabel})` : item.name,
+      },
       unit_amount: Math.round(item.price * 100),
     },
     quantity: item.quantity,
@@ -95,7 +100,7 @@ export async function POST(request) {
       mode: "payment",
       payment_method_types: ["card"],
       line_items: lineItems,
-      success_url: `${baseUrl}/orders/${order._id}?paid=true`,
+      success_url: `${baseUrl}/account/orders/${order._id}?paid=true`,
       cancel_url: `${baseUrl}/checkout`,
       metadata: { orderId: order._id.toString() },
     });

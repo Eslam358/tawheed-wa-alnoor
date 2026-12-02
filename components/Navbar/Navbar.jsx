@@ -8,22 +8,39 @@ import TNLogo from "@/components/common/TNLogo";
 import { useCart } from "@/components/CartContext";
 import { SIDEBAR_ID } from "@/components/Sidebar/MobileSidebar";
 
-const MAX_VISIBLE_CATEGORIES = 6;
+// خيارات القسم في فلتر البحث: كل قسم رئيسي مجموعة، وتحته فروعه
+function CategoryOptions({ tree }) {
+  return (
+    <>
+      <option value="">كل الأقسام</option>
+      {tree.map((root) => (
+        <optgroup key={root._id} label={root.name}>
+          <option value={root._id}>كل {root.name}</option>
+          {root.children.map((sub) => (
+            <option key={sub._id} value={sub._id}>
+              {sub.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
+}
 
 export default function Navbar() {
   const { data: session } = useSession();
   const { itemsCount } = useCart();
   const router = useRouter();
 
-  const [categories, setCategories] = useState([]);
+  const [tree, setTree] = useState([]);
   const [search, setSearch] = useState("");
   const [searchCategory, setSearchCategory] = useState("");
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   useEffect(() => {
-    fetch("/api/categories")
+    fetch("/api/categories?tree=1")
       .then((r) => r.json())
-      .then((data) => setCategories(Array.isArray(data) ? data : []))
+      .then((data) => setTree(Array.isArray(data) ? data : []))
       .catch(() => {});
   }, []);
 
@@ -35,8 +52,6 @@ export default function Navbar() {
     router.push(`/products?${params.toString()}`);
     setMobileSearchOpen(false);
   }
-
-  const visibleCategories = categories.slice(0, MAX_VISIBLE_CATEGORIES);
 
   return (
     <header className="sticky top-0 z-40 shadow-sm">
@@ -77,12 +92,7 @@ export default function Navbar() {
                 onChange={(e) => setSearchCategory(e.target.value)}
                 className="rounded-s-md bg-sand-100 border-e border-sand-200 px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500 max-w-[9rem]"
               >
-                <option value="">كل الأقسام</option>
-                {categories.map((cat) => (
-                  <option key={cat._id} value={cat._id}>
-                    {cat.name}
-                  </option>
-                ))}
+                <CategoryOptions tree={tree} />
               </select>
               <label htmlFor="site-search" className="sr-only">
                 ابحث عن منتجات
@@ -114,7 +124,7 @@ export default function Navbar() {
               {session ? (
                 <>
                   <Link
-                    href="/orders"
+                    href="/account/orders"
                     className="hover:text-brand-200 transition"
                   >
                     طلباتي
@@ -202,12 +212,7 @@ export default function Navbar() {
                 onChange={(e) => setSearchCategory(e.target.value)}
                 className="w-full rounded-md bg-sand-50 px-3 py-2 text-sm text-ink focus:outline-none"
               >
-                <option value="">كل الأقسام</option>
-                {categories.map((cat) => (
-                  <option key={cat._id} value={cat._id}>
-                    {cat.name}
-                  </option>
-                ))}
+                <CategoryOptions tree={tree} />
               </select>
               <div className="flex">
                 <input
@@ -229,35 +234,60 @@ export default function Navbar() {
         <div className="h-1 bg-gradient-to-l from-brand-500 via-sale-500 to-brand-500" />
       </div>
 
-      {/* شريط الأقسام (ديسكتوب فقط) — flex-wrap، مفيش سكرول */}
-      {visibleCategories.length > 0 && (
-        <div className="hidden md:block bg-sand-50 border-b border-sand-200">
+      {/* شريط الأقسام الرئيسية (ديسكتوب) — القائمة الكبيرة بتظهر لما تقف على القسم */}
+      {tree.length > 0 && (
+        <nav
+          aria-label="الأقسام"
+          className="hidden md:block relative bg-sand-50 border-b border-sand-200"
+        >
           <div className="mx-auto max-w-7xl px-4">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 py-2.5 text-sm text-ink/80">
-              <Link
-                href="/products"
-                className="font-medium hover:text-brand-700"
-              >
-                كل الأقسام
-              </Link>
-              {visibleCategories.map((cat) => (
-                <Link
-                  key={cat._id}
-                  href={`/products?category=${cat._id}`}
-                  className="hover:text-brand-700 transition"
-                >
-                  {cat.name}
-                </Link>
+            <ul className="flex flex-wrap items-center text-sm text-ink/80">
+              {tree.map((root) => (
+                <li key={root._id} className="group">
+                  <Link
+                    href={`/products?category=${root._id}`}
+                    className="block px-3 py-2.5 font-medium hover:text-brand-700 focus-visible:text-brand-700"
+                  >
+                    {root.name}
+                  </Link>
+                  {root.children.length > 0 && (
+                    <div className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition absolute inset-x-0 top-full z-50 border-b border-sand-200 bg-white shadow-lg">
+                      <div className="mx-auto max-w-7xl px-4 py-5 grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+                        {root.children.map((sub) => (
+                          <div key={sub._id}>
+                            <Link
+                              href={`/products?category=${sub._id}`}
+                              className="block mb-1.5 font-bold text-brand-900 hover:text-brand-700"
+                            >
+                              {sub.name}
+                            </Link>
+                            <ul className="space-y-1">
+                              {sub.children.map((leaf) => (
+                                <li key={leaf._id}>
+                                  <Link
+                                    href={`/products?category=${leaf._id}`}
+                                    className="text-ink/70 hover:text-brand-700"
+                                  >
+                                    {leaf.name}
+                                  </Link>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </li>
               ))}
-              <Link
-                href="/offers"
-                className="font-bold text-sale-500 hover:text-sale-600 transition"
-              >
-                🔥 العروض
-              </Link>
-            </div>
+              <li>
+                <Link href="/offers" className="block px-3 py-2.5 font-bold text-sale-500 hover:text-sale-600">
+                  🔥 العروض
+                </Link>
+              </li>
+            </ul>
           </div>
-        </div>
+        </nav>
       )}
     </header>
   );

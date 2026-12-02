@@ -10,8 +10,9 @@ async function getDeals() {
     isActive: true,
     $expr: { $gt: ["$compareAtPrice", "$price"] },
   })
-    .populate("category", "name slug")
+    .select({ images: { $slice: 1 } })
     .sort({ createdAt: -1 })
+    .limit(60)
     .lean();
   return JSON.parse(JSON.stringify(deals));
 }

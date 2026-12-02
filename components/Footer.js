@@ -31,7 +31,7 @@ export default function Footer() {
                 </a>
               </li>
               <li>
-                <a href="/orders" className="hover:text-white">
+                <a href="/account/orders" className="hover:text-white">
                   تتبع طلباتي
                 </a>
               </li>
